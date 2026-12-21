@@ -1,0 +1,437 @@
+# Home Assistant Package: Danish Solar + Battery Economy & ROI Tracker
+#
+# Drop this file into `/config/packages/solar_economy.yaml` and enable packages
+# in `/config/configuration.yaml`:
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# Before using, replace `sensor.scb_*` with your Kostal Plenticore entity prefix
+# (e.g. `sensor.garage_scb_*`), adjust `initial:` values under `input_number`,
+# and update the install date (`2022-01-01 00:00:00`) in `Solar ROI Annual Average`.
+
+input_number:
+  electricity_fixed_monthly_fee:
+    name: "Fast månedligt el-abonnement (inkl. moms)"
+    initial: 66.91
+    min: 0
+    max: 500
+    step: 0.01
+    mode: box
+    unit_of_measurement: "DKK/md"
+    icon: mdi:calendar-sync
+
+  solar_system_gross_cost:
+    name: "Solcelleanlæg pris (brutto)"
+    initial: 150000
+    min: 0
+    max: 1000000
+    step: 1
+    mode: box
+    unit_of_measurement: "DKK"
+    icon: mdi:cash
+
+  solar_tax_deduction_value:
+    name: "Skatteværdi håndværkerfradrag"
+    initial: 0
+    min: 0
+    max: 100000
+    step: 100
+    mode: box
+    unit_of_measurement: "DKK"
+    icon: mdi:bank-minus
+
+template:
+  - sensor:
+      # Total energy charged into battery (PV + Grid), guarded against inverter 0.0 boot glitches
+      - name: "BYD Battery Charge Total"
+        unique_id: byd_battery_charge_total
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total_increasing
+        icon: mdi:battery-charging
+        availability: >
+          {{ is_number(states('sensor.scb_battery_charge_from_pv_total')) and
+             is_number(states('sensor.scb_battery_charge_from_grid_total')) and
+             (states('sensor.scb_battery_charge_from_pv_total') | float(0)) > 10 }}
+        state: >
+          {{ (states('sensor.scb_battery_charge_from_pv_total') | float +
+              states('sensor.scb_battery_charge_from_grid_total') | float) | round(3) }}
+
+      # Total grid import (Home from Grid + Battery Charge from Grid)
+      - name: "Grid Consumption Total"
+        unique_id: grid_consumption_total
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total_increasing
+        icon: mdi:transmission-tower-import
+        availability: >
+          {{ is_number(states('sensor.scb_home_consumption_from_grid_total')) and
+             is_number(states('sensor.scb_battery_charge_from_grid_total')) and
+             (states('sensor.scb_home_consumption_from_grid_total') | float(0)) > 10 }}
+        state: >
+          {{ (states('sensor.scb_home_consumption_from_grid_total') | float +
+              states('sensor.scb_battery_charge_from_grid_total') | float) | round(3) }}
+
+      # Total DC solar production across PV strings
+      - name: "Solar Production Total"
+        unique_id: solar_production_total
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total_increasing
+        icon: mdi:solar-power
+        availability: >
+          {{ is_number(states('sensor.scb_energy_pv1_total')) and
+             is_number(states('sensor.scb_energy_pv2_total')) and
+             (states('sensor.scb_energy_pv1_total') | float(0)) > 10 and
+             (states('sensor.scb_energy_pv2_total') | float(0)) > 10 }}
+        state: >
+          {{ (states('sensor.scb_energy_pv1_total') | float +
+              states('sensor.scb_energy_pv2_total') | float +
+              states('sensor.scb_energy_pv3_total') | float(0)) | round(3) }}
+
+      # Derived solar economy totals
+      - name: "Solar Avoided Cost Total"
+        unique_id: solar_avoided_cost_total
+        unit_of_measurement: "DKK"
+        device_class: monetary
+        state_class: total
+        icon: mdi:piggy-bank
+        availability: >
+          {{ is_number(states('sensor.solar_counterfactual_bill_total')) and
+             is_number(states('sensor.solar_grid_spend_total')) }}
+        state: >
+          {{ (states('sensor.solar_counterfactual_bill_total') | float -
+              states('sensor.solar_grid_spend_total') | float) | round(2) }}
+
+      - name: "Solar Total Savings"
+        unique_id: solar_total_savings
+        unit_of_measurement: "DKK"
+        device_class: monetary
+        state_class: total
+        icon: mdi:solar-power-variant
+        availability: >
+          {{ is_number(states('sensor.solar_avoided_cost_total')) and
+             is_number(states('sensor.solar_export_earnings_total')) }}
+        state: >
+          {{ (states('sensor.solar_avoided_cost_total') | float +
+              states('sensor.solar_export_earnings_total') | float) | round(2) }}
+
+      - name: "Solar Net Bill Total"
+        unique_id: solar_net_bill_total
+        unit_of_measurement: "DKK"
+        device_class: monetary
+        state_class: total
+        icon: mdi:cash-register
+        availability: >
+          {{ is_number(states('sensor.solar_grid_spend_total')) and
+             is_number(states('sensor.solar_export_earnings_total')) }}
+        state: >
+          {{ (states('sensor.solar_grid_spend_total') | float -
+              states('sensor.solar_export_earnings_total') | float) | round(2) }}
+
+      # ROI & Payback sensors
+      - name: "Solar Net Investment"
+        unique_id: solar_net_investment
+        unit_of_measurement: "DKK"
+        device_class: monetary
+        icon: mdi:cash-lock
+        state: >
+          {{ ((states('input_number.solar_system_gross_cost') | float(150000)) -
+              (states('input_number.solar_tax_deduction_value') | float(0))) | round(0) }}
+
+      - name: "Solar ROI Percent"
+        unique_id: solar_roi_percent
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:percent
+        availability: "{{ is_number(states('sensor.solar_total_savings')) and (states('sensor.solar_net_investment') | float(0)) > 0 }}"
+        state: >
+          {{ ((states('sensor.solar_total_savings') | float) /
+              (states('sensor.solar_net_investment') | float) * 100) | round(1) }}
+
+      - name: "Solar ROI Remaining"
+        unique_id: solar_roi_remaining
+        unit_of_measurement: "DKK"
+        device_class: monetary
+        icon: mdi:cash-clock
+        availability: "{{ is_number(states('sensor.solar_total_savings')) }}"
+        state: >
+          {{ [0, (states('sensor.solar_net_investment') | float(150000)) -
+                 (states('sensor.solar_total_savings') | float)] | max | round(0) }}
+
+      - name: "Solar ROI Annual Average"
+        unique_id: solar_roi_annual_average
+        unit_of_measurement: "DKK/år"
+        state_class: measurement
+        icon: mdi:chart-line
+        availability: "{{ is_number(states('sensor.solar_total_savings')) }}"
+        state: >
+          {% set years = (now().timestamp() - as_timestamp('2022-01-01 00:00:00')) / 31557600 %}
+          {{ ((states('sensor.solar_total_savings') | float) / years) | round(0) if years > 0 else 0 }}
+
+      - name: "Solar ROI Years Remaining"
+        unique_id: solar_roi_years_remaining
+        unit_of_measurement: "år"
+        state_class: measurement
+        icon: mdi:timer-sand
+        availability: "{{ is_number(states('sensor.solar_roi_remaining')) and (states('sensor.solar_roi_annual_average') | float(0)) > 0 }}"
+        state: >
+          {{ ((states('sensor.solar_roi_remaining') | float) /
+              (states('sensor.solar_roi_annual_average') | float)) | round(1) }}
+
+      - name: "Solar ROI Breakeven Date"
+        unique_id: solar_roi_breakeven_date
+        icon: mdi:calendar-check
+        availability: "{{ is_number(states('sensor.solar_roi_remaining')) and is_number(states('sensor.solar_roi_annual_average')) }}"
+        state: >
+          {% set rem = states('sensor.solar_roi_remaining') | float(0) %}
+          {% set avg = states('sensor.solar_roi_annual_average') | float(0) %}
+          {% if rem <= 0 %}
+            Tilbagebetalt!
+          {% elif avg > 0 %}
+            {% set days_left = (rem / avg * 365.25) | int %}
+            {{ (now() + timedelta(days=days_left)).strftime('%Y-%m') }}
+          {% else %}
+            Ukendt
+          {% endif %}
+
+  # Trigger-based live monetary accumulators (kWh delta * live Strømligning price + daily pro-rata fixed fee)
+  - trigger:
+      - trigger: state
+        id: tick
+        entity_id: sensor.scb_home_consumption_total
+      - trigger: time
+        id: fixed_fee
+        at: "00:01:00"
+      - trigger: event
+        id: calibrate
+        event_type: solar_economy_calibrate
+    sensor:
+      - name: "Solar Counterfactual Bill Total"
+        unique_id: solar_counterfactual_bill_total
+        unit_of_measurement: "DKK"
+        device_class: monetary
+        state_class: total
+        icon: mdi:home-lightning-bolt
+        state: >
+          {% set prev = this.state | float(0) %}
+          {% if trigger.id == 'calibrate' and trigger.event.data.counterfactual_bill is defined %}
+            {{ trigger.event.data.counterfactual_bill | float | round(4) }}
+          {% elif trigger.id == 'fixed_fee' %}
+            {% set m = now().month %}
+            {% set y = now().year %}
+            {% set next_m = now().replace(year=y + (1 if m == 12 else 0), month=(1 if m == 12 else m + 1), day=1) %}
+            {% set days = (next_m - now().replace(day=1)).days %}
+            {{ (prev + (states('input_number.electricity_fixed_monthly_fee') | float(66.91)) / days) | round(4) }}
+          {% elif trigger.id == 'tick'
+                  and trigger.from_state is not none and trigger.to_state is not none
+                  and is_number(trigger.from_state.state) and is_number(trigger.to_state.state)
+                  and (trigger.from_state.state | float(0)) > 10
+                  and is_number(states('sensor.stromligning_current_price_vat')) %}
+            {% set delta = (trigger.to_state.state | float) - (trigger.from_state.state | float) %}
+            {% if 0 < delta < 25 %}
+              {{ (prev + delta * (states('sensor.stromligning_current_price_vat') | float)) | round(4) }}
+            {% else %}
+              {{ prev | round(4) }}
+            {% endif %}
+          {% else %}
+            {{ prev | round(4) }}
+          {% endif %}
+
+  - trigger:
+      - trigger: state
+        id: tick
+        entity_id: sensor.grid_consumption_total
+      - trigger: time
+        id: fixed_fee
+        at: "00:01:00"
+      - trigger: event
+        id: calibrate
+        event_type: solar_economy_calibrate
+    sensor:
+      - name: "Solar Grid Spend Total"
+        unique_id: solar_grid_spend_total
+        unit_of_measurement: "DKK"
+        device_class: monetary
+        state_class: total
+        icon: mdi:cash-minus
+        state: >
+          {% set prev = this.state | float(0) %}
+          {% if trigger.id == 'calibrate' and trigger.event.data.grid_spend is defined %}
+            {{ trigger.event.data.grid_spend | float | round(4) }}
+          {% elif trigger.id == 'fixed_fee' %}
+            {% set m = now().month %}
+            {% set y = now().year %}
+            {% set next_m = now().replace(year=y + (1 if m == 12 else 0), month=(1 if m == 12 else m + 1), day=1) %}
+            {% set days = (next_m - now().replace(day=1)).days %}
+            {{ (prev + (states('input_number.electricity_fixed_monthly_fee') | float(66.91)) / days) | round(4) }}
+          {% elif trigger.id == 'tick'
+                  and trigger.from_state is not none and trigger.to_state is not none
+                  and is_number(trigger.from_state.state) and is_number(trigger.to_state.state)
+                  and (trigger.from_state.state | float(0)) > 10
+                  and is_number(states('sensor.stromligning_current_price_vat')) %}
+            {% set delta = (trigger.to_state.state | float) - (trigger.from_state.state | float) %}
+            {% if 0 < delta < 25 %}
+              {{ (prev + delta * (states('sensor.stromligning_current_price_vat') | float)) | round(4) }}
+            {% else %}
+              {{ prev | round(4) }}
+            {% endif %}
+          {% else %}
+            {{ prev | round(4) }}
+          {% endif %}
+
+  - trigger:
+      - trigger: state
+        id: tick
+        entity_id: sensor.scb_energy_to_grid_total
+      - trigger: event
+        id: calibrate
+        event_type: solar_economy_calibrate
+    sensor:
+      - name: "Solar Export Earnings Total"
+        unique_id: solar_export_earnings_total
+        unit_of_measurement: "DKK"
+        device_class: monetary
+        state_class: total
+        icon: mdi:cash-plus
+        state: >
+          {% set prev = this.state | float(0) %}
+          {% if trigger.id == 'calibrate' and trigger.event.data.export_earnings is defined %}
+            {{ trigger.event.data.export_earnings | float | round(4) }}
+          {% elif trigger.id == 'tick'
+                  and trigger.from_state is not none and trigger.to_state is not none
+                  and is_number(trigger.from_state.state) and is_number(trigger.to_state.state)
+                  and (trigger.from_state.state | float(0)) > 10
+                  and is_number(states('sensor.stromligning_production_price_vat')) %}
+            {% set delta = (trigger.to_state.state | float) - (trigger.from_state.state | float) %}
+            {% if 0 < delta < 25 %}
+              {{ (prev + delta * (states('sensor.stromligning_production_price_vat') | float)) | round(4) }}
+            {% else %}
+              {{ prev | round(4) }}
+            {% endif %}
+          {% else %}
+            {{ prev | round(4) }}
+          {% endif %}
+
+utility_meter:
+  solar_grid_spend_daily:
+    name: "Grid Spend Daily"
+    source: sensor.solar_grid_spend_total
+    cycle: daily
+    net_consumption: true
+  solar_grid_spend_monthly:
+    name: "Grid Spend Monthly"
+    source: sensor.solar_grid_spend_total
+    cycle: monthly
+    net_consumption: true
+  solar_grid_spend_quarterly:
+    name: "Grid Spend Quarterly"
+    source: sensor.solar_grid_spend_total
+    cycle: quarterly
+    net_consumption: true
+  solar_grid_spend_yearly:
+    name: "Grid Spend Yearly"
+    source: sensor.solar_grid_spend_total
+    cycle: yearly
+    net_consumption: true
+
+  solar_export_earnings_daily:
+    name: "Export Earnings Daily"
+    source: sensor.solar_export_earnings_total
+    cycle: daily
+    net_consumption: true
+  solar_export_earnings_monthly:
+    name: "Export Earnings Monthly"
+    source: sensor.solar_export_earnings_total
+    cycle: monthly
+    net_consumption: true
+  solar_export_earnings_quarterly:
+    name: "Export Earnings Quarterly"
+    source: sensor.solar_export_earnings_total
+    cycle: quarterly
+    net_consumption: true
+  solar_export_earnings_yearly:
+    name: "Export Earnings Yearly"
+    source: sensor.solar_export_earnings_total
+    cycle: yearly
+    net_consumption: true
+
+  solar_avoided_cost_daily:
+    name: "Solar Avoided Cost Daily"
+    source: sensor.solar_avoided_cost_total
+    cycle: daily
+    net_consumption: true
+  solar_avoided_cost_monthly:
+    name: "Solar Avoided Cost Monthly"
+    source: sensor.solar_avoided_cost_total
+    cycle: monthly
+    net_consumption: true
+  solar_avoided_cost_quarterly:
+    name: "Solar Avoided Cost Quarterly"
+    source: sensor.solar_avoided_cost_total
+    cycle: quarterly
+    net_consumption: true
+  solar_avoided_cost_yearly:
+    name: "Solar Avoided Cost Yearly"
+    source: sensor.solar_avoided_cost_total
+    cycle: yearly
+    net_consumption: true
+
+  solar_total_savings_daily:
+    name: "Solar Total Savings Daily"
+    source: sensor.solar_total_savings
+    cycle: daily
+    net_consumption: true
+  solar_total_savings_monthly:
+    name: "Solar Total Savings Monthly"
+    source: sensor.solar_total_savings
+    cycle: monthly
+    net_consumption: true
+  solar_total_savings_quarterly:
+    name: "Solar Total Savings Quarterly"
+    source: sensor.solar_total_savings
+    cycle: quarterly
+    net_consumption: true
+  solar_total_savings_yearly:
+    name: "Solar Total Savings Yearly"
+    source: sensor.solar_total_savings
+    cycle: yearly
+    net_consumption: true
+
+  solar_net_bill_daily:
+    name: "Net Electricity Bill Daily"
+    source: sensor.solar_net_bill_total
+    cycle: daily
+    net_consumption: true
+  solar_net_bill_monthly:
+    name: "Net Electricity Bill Monthly"
+    source: sensor.solar_net_bill_total
+    cycle: monthly
+    net_consumption: true
+  solar_net_bill_quarterly:
+    name: "Net Electricity Bill Quarterly"
+    source: sensor.solar_net_bill_total
+    cycle: quarterly
+    net_consumption: true
+  solar_net_bill_yearly:
+    name: "Net Electricity Bill Yearly"
+    source: sensor.solar_net_bill_total
+    cycle: yearly
+    net_consumption: true
+
+  solar_production_quarterly:
+    name: "Solar Production Quarterly"
+    source: sensor.solar_production_total
+    cycle: quarterly
+  solar_grid_import_quarterly:
+    name: "Grid Import Quarterly"
+    source: sensor.grid_consumption_total
+    cycle: quarterly
+  solar_grid_export_quarterly:
+    name: "Grid Export Quarterly"
+    source: sensor.scb_energy_to_grid_total
+    cycle: quarterly
+  solar_home_consumption_quarterly:
+    name: "Home Consumption Quarterly"
+    source: sensor.scb_home_consumption_total
+    cycle: quarterly
