@@ -1,0 +1,22 @@
+# Local personal configuration & secrets
+config.yaml
+.env
+*token*
+*.key
+
+# Downloaded personal meter/inverter data & backups
+data/
+work/
+backup/
+*.db
+*.db-wal
+*.db-shm
+*.tsv
+*.csv
+*.pdf
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/

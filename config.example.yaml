@@ -1,0 +1,98 @@
+# Copy this file to config.yaml and fill in your own details.
+# config.yaml is gitignored so your personal IDs and local hostnames are never committed.
+
+system:
+  install_date: "2022-01-01"          # YYYY-MM-DD when solar system started operating
+  timezone: "Europe/Copenhagen"
+  currency: "DKK"
+  price_area: "DK1"                   # DK1 (West of Great Belt) or DK2 (East of Great Belt)
+  vat_rate: 0.25                      # Danish Moms (25%)
+  gross_cost_dkk: 150000              # Total installation cost incl. VAT (for ROI tracker)
+  tax_deduction_value_dkk: 0          # Actual cash tax value (e.g. ~26% of håndværkerfradrag)
+
+eloverblik:
+  # Read-only refresh token from https://eloverblik.dk -> Datadeling -> Generer token
+  # Can also be provided via ELOVERBLIK_TOKEN environment variable.
+  token_file: "~/.eloverblik_token"
+  # Metering point IDs (18 digits, printed on your electricity bill / eloverblik.dk):
+  consumption_mp_id: "5713131XXXXXXXXXXX"
+  production_mp_id: "5713131YYYYYYYYYYY"
+  # Optional secondary meter child MP ID if production started slightly earlier on raw meter:
+  production_fallback_mp_id: ""
+
+kostal:
+  # Local Kostal PLENTICORE inverter hostname or IP (optional; omit/disable if not using Kostal)
+  enabled: true
+  host: "192.168.1.50"
+  # Password is read from KOSTAL_PASSWORD env var or stdin (never stored in config.yaml)
+  entity_prefix: "sensor.scb"         # e.g. sensor.garage_scb or sensor.scb
+
+tariffs:
+  # Local Danish grid company (netselskab) GLN number for Energi Data Service DatahubPricelist.
+  # Common examples:
+  #   N1 A/S:          "5790001089030"  (charge_code: "CD",  feed_in_code: "C INDF")
+  #   Radius Elnet:    "5790000705689"  (check DatahubPricelist for exact ChargeTypeCode)
+  #   Cerius:          "5790000705801"
+  #   Dinel:           "5790001091286"
+  #   Vores Elnet:     "5790001089313"
+  #   Konstant Net:    "5790001089603"
+  dso_gln: "5790001089030"
+  dso_consumption_codes: ["CD"]
+  dso_feed_in_codes: ["C INDF"]
+
+  # Energinet TSO GLN & tariff codes (standard across Denmark)
+  energinet_gln: "5790000432752"
+  reduced_elafgift: false             # Set true if using reduced elafgift (>4,000 kWh/yr electric heating)
+
+  # Supplier variable spot surcharges (DKK/kWh EX VAT) by date range
+  buy_surcharges_ex_vat:
+    - from: "2021-01-01"
+      to: "2099-12-31"
+      dkk_per_kwh: 0.08               # Example: 10 øre/kWh incl. VAT
+
+  # Supplier export balance/handling deductions (DKK/kWh EX VAT) by date range
+  sell_fees_ex_vat:
+    - from: "2021-01-01"
+      to: "2099-12-31"
+      dkk_per_kwh: 0.032              # Example: 4 øre/kWh incl. VAT
+
+  # Fixed monthly subscriptions (DKK/month INCL. VAT) by date range
+  # solar_only_extra_dkk: any subscription charged ONLY because of solar (e.g. rådighedsbetaling / export fee),
+  # deducted from solar savings while regular household subscriptions cancel out in counterfactual math.
+  fixed_monthly_fees_incl_vat:
+    - from: "2021-01-01"
+      to: "2025-12-31"
+      total_dkk: 75.00
+      solar_only_extra_dkk: 6.78
+    - from: "2026-01-01"
+      to: "2099-12-31"
+      total_dkk: 66.91
+      solar_only_extra_dkk: 0.00
+
+home_assistant:
+  # Entity IDs in Home Assistant that will be backfilled into Long-Term Statistics
+  entities:
+    grid_import: "sensor.grid_consumption_total"
+    grid_export: "sensor.scb_energy_to_grid_total"
+    pv1: "sensor.scb_energy_pv1_total"
+    pv2: "sensor.scb_energy_pv2_total"
+    solar_total: "sensor.solar_production_total"
+    battery_charge: "sensor.byd_battery_charge_total"
+    battery_discharge: "sensor.scb_battery_discharge_total"
+    home_consumption: "sensor.scb_home_consumption_total"
+    energy_grid_cost: "sensor.grid_consumption_total_cost"
+    energy_grid_compensation: "sensor.scb_energy_to_grid_total_compensation"
+    solar_grid_spend: "sensor.solar_grid_spend_total"
+    solar_export_earnings: "sensor.solar_export_earnings_total"
+    solar_counterfactual_bill: "sensor.solar_counterfactual_bill_total"
+    solar_avoided_cost: "sensor.solar_avoided_cost_total"
+    solar_total_savings: "sensor.solar_total_savings"
+    solar_net_bill: "sensor.solar_net_bill_total"
+    price_buy: "sensor.stromligning_current_price_vat"
+    price_sell: "sensor.stromligning_production_price_vat"
+    price_daily: "sensor.stromligning_daily_prices"
+    price_today_min: "sensor.stromligning_today_min_vat"
+    price_today_max: "sensor.stromligning_today_max_vat"
+    battery_soc: "sensor.scb_battery_soc"
+    autarky_total: "sensor.scb_autarky_total"
+    own_consumption_total: "sensor.scb_own_consumption_rate_total"
